@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npx prettier --check src tests
+      - run: npm run test:ci
+      - run: npm run build
+      - name: Package
+        run: |
+          id=$(jq -r .id dist/plugin.json)
+          version=$(jq -r .info.version dist/plugin.json)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in package.json"
+            exit 1
+          fi
+          mkdir -p release
+          cp -r dist "release/$id"
+          cd release
+          zip -r "$id-$version.zip" "$id"
+          sha256sum "$id-$version.zip" > "$id-$version.zip.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugin
+          path: release/*.zip*
+          if-no-files-found: error
+
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        grafana: ['12.1.0', '13.4.1']
+    env:
+      GRAFANA_VERSION: ${{ matrix.grafana }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Tests exactly the package that is released
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugin
+          path: release
+      - run: |
+          unzip -q release/*.zip -d release
+          mv release/mnemosyne-splunk-datasource dist
+      - run: docker compose up -d
+      - run: curl --retry 60 --retry-delay 2 --retry-all-errors -fsS http://localhost:3000/api/health
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - if: failure()
+        run: docker compose logs
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-${{ matrix.grafana }}
+          path: |
+            playwright-report
+            test-results
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugin
+          path: release
+      - name: Create the release with the notes from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="## [${GITHUB_REF_NAME#v}]" 'index($0, "## [") == 1 { on = index($0, v) == 1; next } on && $0 != "---"' CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

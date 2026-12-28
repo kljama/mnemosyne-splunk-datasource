@@ -1,5 +1,23 @@
+# Local Grafana with the plugin from ./dist. Uses the mock in tests/mock-splunk unless SPLUNK_URL points elsewhere.
 services:
   grafana:
-    extends:
-      file: .config/docker-compose-base.yaml
-      service: grafana
+    image: grafana/grafana:${GRAFANA_VERSION:-12.1.0}
+    ports:
+      - 127.0.0.1:3000:3000
+    volumes:
+      - ./dist:/var/lib/grafana/plugins/mnemosyne-splunk-datasource:ro
+      - ./provisioning:/etc/grafana/provisioning:ro
+    environment:
+      GF_DEFAULT_APP_MODE: development
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: mnemosyne-splunk-datasource
+      SPLUNK_URL: ${SPLUNK_URL:-http://splunk-mock:8089}
+      SPLUNK_USERNAME: ${SPLUNK_USERNAME:-admin}
+      SPLUNK_PASSWORD: ${SPLUNK_PASSWORD:-mock}
+    depends_on:
+      - splunk-mock
+
+  splunk-mock:
+    image: node:22-alpine
+    command: node /mock/server.mjs
+    volumes:
+      - ./tests/mock-splunk:/mock:ro

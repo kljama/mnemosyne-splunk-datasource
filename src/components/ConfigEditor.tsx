@@ -1,249 +1,165 @@
-import React, { PureComponent, ChangeEvent } from 'react';
-import { DataSourcePluginOptionsEditorProps } from '@grafana/data';
+import React from 'react';
+import type { DataSourcePluginOptionsEditorProps } from '@grafana/data';
 import {
+  Button,
   DataSourceHttpSettings,
   FieldSet,
   InlineField,
   InlineFieldRow,
   Input,
+  SecretInput,
   Switch,
   TextArea,
-  Button,
 } from '@grafana/ui';
-import { SplunkDataSourceOptions, SplunkSecureJsonData } from '../types';
+import { DEFAULT_SETTINGS, hasCustomBannedCommands, resolveSettings } from '../settings';
+import type { SplunkDataSourceOptions, SplunkSecureJsonData } from '../types';
 
-type Props = DataSourcePluginOptionsEditorProps<SplunkDataSourceOptions>;
+type Props = DataSourcePluginOptionsEditorProps<SplunkDataSourceOptions, SplunkSecureJsonData>;
+type NumberKey = 'maxRangeSeconds' | 'maxRows' | 'pageSize' | 'pollIntervalMs' | 'maxPolls' | 'requestTimeoutMs';
 
-const DEFAULTS = {
-  // Guardrails
-  safeMode: true,
-  maxRangeSeconds: 24 * 60 * 60,
-  maxRows: 2000,
-  pageSize: 200,
-  pollIntervalMs: 1000,
-  maxPolls: 30,
-  requestTimeoutMs: 30000,
+const DEFAULT_HEADER_NAME = 'Authorization';
 
-  // Commands
-  overrideBannedCommands: false,
-  bannedCommands: [
-    'outputlookup',
-    'sendemail',
-    'rest',
-    'delete',
-    'collect',
-    'sendalert',
-    'runshellscript',
-    'script',
-    'mcollect',
-    'loadjob',
-    'map\\s+\\[',
-  ].join('\n'),
-  allowDangerousCommands: false,
+const LIMITS: Array<{ key: NumberKey; label: string; tooltip: string; min: number }> = [
+  { key: 'maxRangeSeconds', label: 'Max time range (s)', tooltip: 'Used in safe mode. 0 = no limit.', min: 0 },
+  { key: 'maxRows', label: 'Max rows', tooltip: 'Rows returned per query. 0 = no limit.', min: 0 },
+  { key: 'pageSize', label: 'Page size', tooltip: 'Rows fetched per request, at most 5000.', min: 1 },
+  { key: 'pollIntervalMs', label: 'Poll interval (ms)', tooltip: 'Time between two job status checks.', min: 100 },
+  { key: 'maxPolls', label: 'Max polls', tooltip: 'Status checks before a search is given up.', min: 1 },
+  { key: 'requestTimeoutMs', label: 'Request timeout (ms)', tooltip: 'Limit per HTTP request. 0 = none.', min: 0 },
+];
 
-  // Custom header default
-  httpHeaderName1: 'Authorization',
-};
+export function ConfigEditor({ options, onOptionsChange }: Props) {
+  const { jsonData, secureJsonData, secureJsonFields } = options;
+  const settings = resolveSettings(jsonData);
+  const customList = hasCustomBannedCommands(jsonData);
+  const headerName = jsonData.httpHeaderName1 ?? DEFAULT_HEADER_NAME;
 
-export class ConfigEditor extends PureComponent<Props> {
-  private update = (patch: Partial<SplunkDataSourceOptions>) => {
-    const { options, onOptionsChange } = this.props;
-    onOptionsChange({
-      ...options,
-      jsonData: { ...(options.jsonData as any), ...patch },
-    });
+  const update = (patch: Partial<SplunkDataSourceOptions>) =>
+    onOptionsChange({ ...options, jsonData: { ...jsonData, ...patch } });
+
+  const updateLimit = (key: NumberKey, text: string) => {
+    const value = text.trim() === '' ? NaN : Number(text);
+    // An empty field goes back to the default.
+    update({ [key]: Number.isFinite(value) ? value : undefined });
   };
 
-  private updateSecure = (patch: Partial<SplunkSecureJsonData>) => {
-    const { options, onOptionsChange } = this.props;
-    onOptionsChange({
-      ...options,
-      secureJsonData: { ...(options.secureJsonData as any), ...patch },
-    });
-  };
+  return (
+    <>
+      <DataSourceHttpSettings
+        defaultUrl="https://localhost:8089"
+        dataSourceConfig={options}
+        onChange={onOptionsChange}
+      />
 
-  private resetSecureFlags = (keys: Array<keyof SplunkSecureJsonData>) => {
-    const { options, onOptionsChange } = this.props;
-    const secureJsonFields = { ...(options.secureJsonFields as any) };
-    for (const k of keys) {
-      if (secureJsonFields && k in secureJsonFields) {
-        delete secureJsonFields[k as any];
-      }
-    }
-    onOptionsChange({
-      ...options,
-      secureJsonFields,
-      secureJsonData: { ...(options.secureJsonData as any), ...keys.reduce((a, k) => ({ ...a, [k]: '' }), {}) },
-    });
-  };
+      <FieldSet label="Token (instead of basic auth)">
+        <InlineFieldRow>
+          <InlineField label="Header name" labelWidth={20}>
+            <Input
+              id="splunk-header-name"
+              width={30}
+              value={headerName}
+              onChange={(e) => update({ httpHeaderName1: e.currentTarget.value })}
+            />
+          </InlineField>
+          <InlineField label="Header value" labelWidth={20} tooltip='"Bearer <token>". Stored encrypted by Grafana.'>
+            <SecretInput
+              id="splunk-header-value"
+              width={50}
+              isConfigured={Boolean(secureJsonFields?.httpHeaderValue1)}
+              value={secureJsonData?.httpHeaderValue1 ?? ''}
+              placeholder="Bearer <token>"
+              onChange={(e) =>
+                onOptionsChange({
+                  ...options,
+                  // Grafana only sends the header if its name is saved too, also when it is the suggested one.
+                  jsonData: { ...jsonData, httpHeaderName1: headerName },
+                  secureJsonData: { ...secureJsonData, httpHeaderValue1: e.currentTarget.value },
+                })
+              }
+              onReset={() =>
+                onOptionsChange({
+                  ...options,
+                  secureJsonFields: { ...secureJsonFields, httpHeaderValue1: false },
+                  secureJsonData: { ...secureJsonData, httpHeaderValue1: '' },
+                })
+              }
+            />
+          </InlineField>
+        </InlineFieldRow>
+      </FieldSet>
 
-  private onNumber =
-    (key: keyof SplunkDataSourceOptions | keyof typeof DEFAULTS) => (e: ChangeEvent<HTMLInputElement>) => {
-      const v = Number(e.currentTarget.value);
-      this.update({ [key as any]: Number.isFinite(v) && v >= 0 ? v : 0 } as any);
-    };
-
-  private onText =
-    (key: keyof SplunkDataSourceOptions | keyof typeof DEFAULTS) => (e: ChangeEvent<HTMLInputElement>) => {
-      this.update({ [key as any]: e.currentTarget.value } as any);
-    };
-
-  private onTextArea =
-    (key: keyof SplunkDataSourceOptions | keyof typeof DEFAULTS) => (e: ChangeEvent<HTMLTextAreaElement>) => {
-      this.update({ [key as any]: e.currentTarget.value } as any);
-    };
-
-  private onToggle = (key: keyof SplunkDataSourceOptions | keyof typeof DEFAULTS) => (v: boolean) => {
-    this.update({ [key as any]: v } as any);
-  };
-
-  private resetBanned = () => {
-    this.update({
-      bannedCommands: DEFAULTS.bannedCommands,
-      overrideBannedCommands: false,
-    });
-  };
-
-  render() {
-    const { options, onOptionsChange } = this.props;
-    const jd = (options.jsonData as SplunkDataSourceOptions) || {};
-    const sFields = (options.secureJsonFields as any) || {};
-    const sData = (options.secureJsonData as SplunkSecureJsonData) || {};
-
-    // Guardrails
-    const safeMode = jd.safeMode ?? DEFAULTS.safeMode;
-    const maxRangeSeconds = jd.maxRangeSeconds ?? DEFAULTS.maxRangeSeconds;
-    const maxRows = jd.maxRows ?? DEFAULTS.maxRows;
-    const pageSize = jd.pageSize ?? DEFAULTS.pageSize;
-    const pollIntervalMs = jd.pollIntervalMs ?? DEFAULTS.pollIntervalMs;
-    const maxPolls = jd.maxPolls ?? DEFAULTS.maxPolls;
-    const requestTimeoutMs = jd.requestTimeoutMs ?? DEFAULTS.requestTimeoutMs;
-
-    // Commands
-    const overrideBannedCommands = jd.overrideBannedCommands ?? DEFAULTS.overrideBannedCommands;
-    const bannedCommands = jd.bannedCommands ?? DEFAULTS.bannedCommands;
-    const allowDangerousCommands = jd.allowDangerousCommands ?? DEFAULTS.allowDangerousCommands;
-
-    // Custom header (token)
-    const headerName = jd.httpHeaderName1 ?? DEFAULTS.httpHeaderName1;
-    const headerConfigured = !!sFields.httpHeaderValue1;
-    const headerValue = headerConfigured ? '********' : sData.httpHeaderValue1 ?? '';
-
-    return (
-      <div className="gf-form-group">
-        {/* Use Grafana's built-in HTTP settings (URL, Basic auth, withCredentials, Custom headers) */}
-        <FieldSet label="Connection">
-          <DataSourceHttpSettings
-            defaultUrl="https://localhost:8089"
-            dataSourceConfig={options}
-            onChange={onOptionsChange}
+      <FieldSet label="Guardrails">
+        <p>
+          These checks run in the browser and prevent mistakes. To restrict what users can do, restrict the role of the
+          Splunk user.
+        </p>
+        <InlineField label="Safe mode" labelWidth={26} tooltip="Enforces the maximum time range.">
+          <Switch
+            id="splunk-safe-mode"
+            value={settings.safeMode}
+            onChange={(e) => update({ safeMode: e.currentTarget.checked })}
           />
-        </FieldSet>
+        </InlineField>
+        {LIMITS.map(({ key, label, tooltip, min }) => (
+          <InlineField key={key} label={label} labelWidth={26} tooltip={tooltip}>
+            <Input
+              // Applied on blur, so that the field can be emptied while typing.
+              key={settings[key]}
+              id={`splunk-${key}`}
+              type="number"
+              width={20}
+              min={min}
+              defaultValue={settings[key]}
+              onBlur={(e) => updateLimit(key, e.currentTarget.value)}
+            />
+          </InlineField>
+        ))}
+      </FieldSet>
 
-        {/* Optional: Custom Authorization (or any) header via Grafana proxy */}
-        <FieldSet label="Custom Header (e.g., Bearer token)" style={{ marginTop: 16 }}>
-          <InlineFieldRow>
-            <InlineField label="Header name" tooltip='e.g., "Authorization"' grow>
-              <Input width={40} value={headerName} onChange={this.onText('httpHeaderName1')} />
-            </InlineField>
-            <InlineField
-              label="Header value"
-              tooltip='e.g., "Bearer eyJ..." (stored securely; Grafana proxy injects it)'
-              grow
-            >
-              <Input
-                width={60}
-                value={headerValue}
-                placeholder={headerConfigured ? 'configured' : 'Bearer <token>'}
-                onChange={(e) => this.updateSecure({ httpHeaderValue1: e.currentTarget.value })}
-                disabled={headerConfigured}
-              />
-            </InlineField>
-          </InlineFieldRow>
-
-          {headerConfigured && (
-            <Button variant="secondary" onClick={() => this.resetSecureFlags(['httpHeaderValue1'])}>
-              Reset saved header value
-            </Button>
-          )}
-        </FieldSet>
-
-        {/* Guardrails */}
-        <FieldSet label="Guardrails" style={{ marginTop: 16 }}>
-          <InlineFieldRow>
-            <InlineField label="Safe mode" tooltip="Apply conservative safety checks to protect Splunk." grow>
-              <Switch value={safeMode} onChange={(e) => this.onToggle('safeMode')(e.currentTarget.checked)} />
-            </InlineField>
-
-            <InlineField label="Max time range (s)" tooltip="Hard cap for query time range." grow>
-              <Input type="number" value={maxRangeSeconds} min={0} onChange={this.onNumber('maxRangeSeconds')} />
-            </InlineField>
-
-            <InlineField label="Max rows" tooltip="Cap on total rows returned per query." grow>
-              <Input type="number" value={maxRows} min={0} onChange={this.onNumber('maxRows')} />
-            </InlineField>
-
-            <InlineField label="Page size" tooltip="Rows per page when fetching results from Splunk." grow>
-              <Input type="number" value={pageSize} min={1} onChange={this.onNumber('pageSize')} />
-            </InlineField>
-          </InlineFieldRow>
-
-          <InlineFieldRow>
-            <InlineField label="Poll interval (ms)" tooltip="Interval between job status checks." grow>
-              <Input type="number" value={pollIntervalMs} min={100} onChange={this.onNumber('pollIntervalMs')} />
-            </InlineField>
-
-            <InlineField label="Max polls" tooltip="Maximum number of status polls before giving up." grow>
-              <Input type="number" value={maxPolls} min={1} onChange={this.onNumber('maxPolls')} />
-            </InlineField>
-
-            <InlineField label="Request timeout (ms)" tooltip="Bound single HTTP call (best effort)." grow>
-              <Input type="number" value={requestTimeoutMs} min={0} onChange={this.onNumber('requestTimeoutMs')} />
-            </InlineField>
-          </InlineFieldRow>
-        </FieldSet>
-
-        {/* Command Controls */}
-        <FieldSet label="Command Controls" style={{ marginTop: 16 }}>
-          <InlineFieldRow>
-            <InlineField label="Allow dangerous commands" tooltip="Disable deny‑list checks (NOT RECOMMENDED)." grow>
-              <Switch
-                value={allowDangerousCommands}
-                onChange={(e) => this.onToggle('allowDangerousCommands')(e.currentTarget.checked)}
-              />
-            </InlineField>
-            <InlineField
-              label="Override banned list"
-              tooltip="Use a custom list of banned commands (one per line, regex supported)."
-              grow
-            >
-              <Switch
-                value={overrideBannedCommands}
-                onChange={(e) => this.onToggle('overrideBannedCommands')(e.currentTarget.checked)}
-              />
-            </InlineField>
-          </InlineFieldRow>
-
-          <InlineFieldRow>
-            <InlineField
-              label="Banned commands"
-              tooltip="Each line is a regex fragment with word boundaries. Example: outputlookup"
-              grow
-            >
-              <TextArea
-                value={bannedCommands}
-                rows={6}
-                onChange={this.onTextArea('bannedCommands')}
-                placeholder={DEFAULTS.bannedCommands}
-              />
-            </InlineField>
-          </InlineFieldRow>
-
-          <Button variant="secondary" onClick={this.resetBanned}>
-            Reset banned list to defaults
+      <FieldSet label="Banned commands">
+        <InlineField label="Allow all commands" labelWidth={26} tooltip="Turns this check off. Not recommended.">
+          <Switch
+            id="splunk-allow-dangerous"
+            value={settings.allowDangerousCommands}
+            onChange={(e) => update({ allowDangerousCommands: e.currentTarget.checked })}
+          />
+        </InlineField>
+        <InlineField label="Use own list" labelWidth={26} tooltip="Replaces the default list.">
+          <Switch
+            id="splunk-own-list"
+            value={customList}
+            onChange={(e) =>
+              update(
+                e.currentTarget.checked
+                  ? { overrideBannedCommands: true, bannedCommands: settings.bannedCommands }
+                  : { overrideBannedCommands: false, bannedCommands: undefined }
+              )
+            }
+          />
+        </InlineField>
+        <InlineField
+          label="Banned commands"
+          labelWidth={26}
+          disabled={!customList}
+          tooltip="One per line. A plain word matches the command of that name, anything else is a regular expression for the whole search."
+        >
+          <TextArea
+            id="splunk-banned-commands"
+            cols={40}
+            rows={11}
+            value={settings.bannedCommands}
+            onChange={(e) => update({ overrideBannedCommands: true, bannedCommands: e.currentTarget.value })}
+          />
+        </InlineField>
+        {customList && (
+          <Button
+            variant="secondary"
+            onClick={() => update({ overrideBannedCommands: true, bannedCommands: DEFAULT_SETTINGS.bannedCommands })}
+          >
+            Copy the default list
           </Button>
-        </FieldSet>
-      </div>
-    );
-  }
+        )}
+      </FieldSet>
+    </>
+  );
 }

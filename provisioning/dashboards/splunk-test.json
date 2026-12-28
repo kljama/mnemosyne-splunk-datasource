@@ -1,0 +1,89 @@
+{
+  "uid": "splunk-test",
+  "title": "Splunk test",
+  "schemaVersion": 41,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "host",
+        "type": "query",
+        "datasource": {
+          "type": "mnemosyne-splunk-datasource",
+          "uid": "splunk-test"
+        },
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "definition": "| makeresults count=3 | streamstats count as n | eval host=\"sw-\".n | table host",
+        "query": {
+          "refId": "variable",
+          "queryText": "| makeresults count=3 | streamstats count as n | eval host=\"sw-\".n | table host"
+        },
+        "current": {
+          "text": [
+            "sw-1"
+          ],
+          "value": [
+            "sw-1"
+          ]
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Selected hosts",
+      "type": "table",
+      "datasource": {
+        "type": "mnemosyne-splunk-datasource",
+        "uid": "splunk-test"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mnemosyne-splunk-datasource",
+            "uid": "splunk-test"
+          },
+          "queryText": "| makeresults count=3 | streamstats count as n | eval host=\"sw-\".n | search host=$host | table host n"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Rejected search",
+      "type": "table",
+      "datasource": {
+        "type": "mnemosyne-splunk-datasource",
+        "uid": "splunk-test"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mnemosyne-splunk-datasource",
+            "uid": "splunk-test"
+          },
+          "queryText": "search index=main | nosuchcmd"
+        }
+      ]
+    }
+  ]
+}
