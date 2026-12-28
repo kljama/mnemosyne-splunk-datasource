@@ -1,24 +1,15 @@
-import type { DataSourceJsonData, ScopedVars } from '@grafana/data';
+import type { DataSourceJsonData } from '@grafana/data';
+import type { DataQuery } from '@grafana/schema';
 
-/**
- * Query model used by QueryEditor + VariableQueryEditor
- */
-export interface SplunkQuery {
-  refId: string;
+export interface SplunkQuery extends DataQuery {
   queryText?: string;
-  queryType?: string;
-  [key: string]: any;
 }
 
-/**
- * Datasource options shown in ConfigEditor (non-secure)
- * These keys match what your ConfigEditor writes into jsonData.
- */
+/** Saved settings. Everything is optional, see settings.ts for the defaults. */
 export interface SplunkDataSourceOptions extends DataSourceJsonData {
-  // HTTP
-  httpHeaderName1?: string; // e.g. "Authorization"
+  /** Name of the header whose value is stored in SplunkSecureJsonData, e.g. "Authorization" */
+  httpHeaderName1?: string;
 
-  // Guardrails
   safeMode?: boolean;
   maxRangeSeconds?: number;
   maxRows?: number;
@@ -27,29 +18,14 @@ export interface SplunkDataSourceOptions extends DataSourceJsonData {
   maxPolls?: number;
   requestTimeoutMs?: number;
 
-  // Commands
-  overrideBannedCommands?: boolean;
-  bannedCommands?: string; // newline-separated regex fragments
   allowDangerousCommands?: boolean;
+  overrideBannedCommands?: boolean;
+  /** One command or regular expression per line */
+  bannedCommands?: string;
 }
 
-/**
- * Secure fields saved by ConfigEditor:
- * Grafana stores these encrypted; they are not readable back on the frontend once saved.
- */
+/** Stored encrypted by Grafana and never sent back to the browser. */
 export interface SplunkSecureJsonData {
-  httpHeaderValue1?: string; // e.g. "Bearer <token>"
+  /** e.g. "Bearer <token>" */
+  httpHeaderValue1?: string;
 }
-
-/** Optional helper alias for template var handling */
-export type TemplateVars = ScopedVars;
-
-/** Default query for new panels */
-export const DEFAULT_QUERY: SplunkQuery = {
-  refId: 'A',
-  queryText: '',
-  queryType: 'spl',
-};
-
-// Backward-compat alias if some files import defaultQuery
-export { DEFAULT_QUERY as defaultQuery };

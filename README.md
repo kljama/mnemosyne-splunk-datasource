@@ -1,161 +1,143 @@
 # Splunk Data Source Plugin for Grafana
 
-> ⚠️ **Disclaimer**  
-> Experimental plugin — breaking changes likely. Tested in a limited environment.  
-> Use in production at your own risk.
+Query Splunk with SPL directly from Grafana dashboards. The plugin has no backend part: it creates a Splunk search job, waits for it and fetches the results through Grafana's data source proxy.
 
----
+![Query editor](https://raw.githubusercontent.com/kljama/mnemosyne-splunk-datasource/main/src/img/screenshot1.png)
 
-## Overview
+|         | Tested with                                |
+| ------- | ------------------------------------------ |
+| Grafana | 12.1.0 and 13.4.1 (12.1.0 is the minimum)  |
+| Splunk  | Enterprise 10.9                            |
 
-The **Splunk Data Source Plugin for Grafana** lets you query Splunk REST directly from Grafana dashboards — no middleware required.  
-It creates a Splunk search job, polls for completion, and pages results through Grafana’s **datasource proxy**.
+**Not supported:** Grafana alerting, recorded queries and public dashboards. They run on the Grafana server and need a backend plugin.
 
-![screenshot](src/img/screenshot1.png)
-
----
+> Upgrading from 1.x? Version 2 has breaking changes, see the [changelog](https://github.com/kljama/mnemosyne-splunk-datasource/blob/main/CHANGELOG.md).
 
 ## Installation
 
+Download the zip file of the [latest release](https://github.com/kljama/mnemosyne-splunk-datasource/releases/latest) and unpack it into the plugin directory:
+
 ```bash
-# Example, adjust for your packaging
-wget https://github.com/kljama/mnemosyne-splunk-datasource/releases/download/v1.0.0/mnemosyne-splunk-datasource-1.0.0.zip
-cd /var/lib/grafana/plugins/
-unzip mnemosyne-splunk-datasource-1.0.0.zip
+unzip mnemosyne-splunk-datasource-2.0.0.zip -d /var/lib/grafana/plugins/
 ```
 
-For Grafana v8+ allow unsigned plugins in `/etc/grafana/grafana.ini` (or set `GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS`):
+The plugin is not signed, so Grafana has to allow it in `grafana.ini`:
 
 ```ini
+[plugins]
 allow_loading_unsigned_plugins = mnemosyne-splunk-datasource
 ```
 
-Restart Grafana.
-
----
+The environment variable for this is `GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS`. Restart Grafana afterwards.
 
 ## Configuration
 
-Add via Grafana UI:  
-**Configuration → Data Sources → Add data source → “mnemosyne-splunk-datasource”**
+Add the data source **Splunk Search** under **Connections → Data sources**.
 
-Key points:
+- **URL:** the Splunk management port, e.g. `https://splunk.example.com:8089`. This is not the port of Splunk Web.
+- **Authentication:** either basic auth, or a Splunk token with the header name `Authorization` and the value `Bearer <token>`.
+- **TLS:** for a private CA, turn on "With CA Cert" and paste the certificate. "Skip TLS Verify" turns off the check of the server's identity.
 
-- **URL**: Use your Splunk management API endpoint (HTTPS, default port **8089**).  
-  Example: `https://splunk.yourdomain.com:8089`  
-  Grafana will store a proxied base like `/api/datasources/proxy/uid/<UID>` in `instanceSettings.url`. The plugin uses that value directly.
-- **Auth**: Basic Auth (username/password) works via Grafana’s Data Source HTTP settings. No bearer token required.
-- **TLS**: If using self-signed certs, enable “Skip TLS Verify” (aka `tlsSkipVerify`) in the Grafana data source settings.
+### Limits
 
-> The plugin **never** talks to Splunk directly from the browser; it always uses `getBackendSrv().datasourceRequest(...)`, so all requests route through Grafana’s proxy with your configured auth and TLS options.
+| Setting              | Default | Meaning                                             |
+| -------------------- | ------- | --------------------------------------------------- |
+| Safe mode            | on      | Enforces "Max time range"                           |
+| Max time range (s)   | 86400   | Longest range of a panel, 0 = no limit              |
+| Max rows             | 2000    | Rows per query, 0 = no limit                        |
+| Page size            | 200     | Rows per request, at most 5000                      |
+| Poll interval (ms)   | 1000    | Time between two status checks of a job             |
+| Max polls            | 30      | Status checks before a search is given up           |
+| Request timeout (ms) | 30000   | Limit for each HTTP request, 0 = none               |
 
----
+A panel shows a warning if "Max rows" cut off its result.
+
+### Banned commands
+
+By default these commands are blocked: `outputlookup`, `sendemail`, `rest`, `delete`, `collect`, `sendalert`, `runshellscript`, `script`, `mcollect`, `loadjob`, and `map` with a subsearch in brackets.
+
+With "Use own list" you can replace the list. A plain word matches the command of that name, also in subsearches, but not the same word in a search text. Any other line is a regular expression for the whole search.
+
+### Security
+
+**The limits and the banned commands prevent mistakes. They are not a security boundary.** They run in the browser, and everyone who may query the data source can also call the Splunk API through Grafana's proxy, with the rights of the configured Splunk user.
+
+Use a dedicated Splunk user for Grafana. Its role should only have the capabilities and indexes that the dashboards need, plus limits for search time range and concurrent searches.
 
 ## Usage
 
-### Panel queries
-
-Write SPL directly in the query editor. Example:
-
 ```spl
-search index=syslog host="$syslogdevice*"
-| eval message = coalesce(message, _raw)
-| table _time host message
-| sort - _time
-| head 50
+index=syslog host="$device*"
+| timechart count by host
 ```
 
-#### Dashboard variable interpolation
+The time range of the panel is used, unless the search sets `earliest` and `latest` itself. A leading `search` is added if a query starts with a term like `index=`. Ctrl+Enter (Cmd+Enter) runs the query.
 
-- The plugin replaces Grafana variables **before** sending SPL to Splunk.
-- For simple wildcard matching:
-  - `host="$device*"` → expands `"$device"` to its value, then `*` is a normal Splunk wildcard.
-- For **exact interface** matching (no partials), use a regex against `_raw` (or `message`) that enforces token boundaries **without** consuming the digits or `/` around it:
+### Results
+
+All columns are returned in the order that Splunk gives them:
+
+- `_time` becomes `time`, and `_raw` becomes `message` if the search has no field of that name.
+- Other fields that start with `_` are left out.
+- A column is a number if all of its values are. Values such as `007` and very long IDs stay text, and so do `host`, `source`, `sourcetype` and `index`.
+- Multi-value fields are joined with a comma.
+
+Use `| table` or `| fields` to choose the columns.
+
+### Variables
+
+A query variable uses the first column of its search. It covers the last 15 minutes, unless the search sets `earliest` itself:
 
 ```spl
-search index=syslog host="$syslogdevice*"
-| eval message = coalesce(message, _raw)
-| regex _raw="(^|[^0-9/])$sysloginterface([^0-9/]|$)"
-| table _time host _raw message
-| sort - _time
-| head 50
+index=syslog earliest=-24h | stats count by host
 ```
 
-This ensures `1/0/9` does **not** match `21/0/90`, etc.
+Variables with several values work in comparisons:
 
-#### Time range
+| Query              | Sent to Splunk             |
+| ------------------ | -------------------------- |
+| `host=$host`       | `(host="a" OR host="b")`   |
+| `host="$host*"`    | `(host="a*" OR host="b*")` |
+| `host!=$host`      | `(host!="a" AND host!="b")` |
+| `host IN ($host)`  | `host IN ("a", "b")`       |
 
-The plugin automatically sets `earliest_time`/`latest_time` based on the Grafana panel time picker (ISO 8601).
+Quotes and backslashes in values are escaped. For anything else use a [format option](https://grafana.com/docs/grafana/latest/dashboards/variables/variable-syntax/) of Grafana such as `${host:regex}`.
 
-#### Results mapping
+To match an interface name exactly, so that `1/0/9` does not find `21/0/90`:
 
-Returned fields are mapped to a Grafana **Table** frame with: `time`, `host`, `message`
-
-- `time` ← `_time` (or now if missing)
-- `host` ← `host` (or `sourceHost`/`hosts`)
-- `message` ← `message` or `_raw`
-
-### Variables (`$var`) queries
-
-- The **Variable Query Editor** accepts SPL. The first column of the result is used as `{text, value}` for the variable.
-- Guardrails prevent dangerous commands by default (e.g., `sendemail`, `outputlookup`, etc.).
-
----
-
-## Features
-
-- Frontend-only Splunk integration (no backend plugin binary required)
-- Works with **Basic Auth** via Grafana’s proxy
-- Guardrails:
-  - Empty query check
-  - Banned commands (configurable), optional override
-  - Time range cap (`safeMode`, `maxRangeSeconds`)
-  - Pagination (`pageSize`, `maxRows`) and job polling (`pollIntervalMs`, `maxPolls`)
-- Variable support with proper interpolation for Grafana 12+
-
----
-
-## Quickstart
-
-Create a new dashboard, add a **Table** panel and use the query above.  
-Use **Inspect → Query inspector** to see the proxied URLs and payloads.
-
----
+```spl
+index=syslog host="$device*"
+| regex _raw="(^|[^0-9/])$interface([^0-9/]|$)"
+```
 
 ## Troubleshooting
 
-**“Unable to find datasource” (404 on `/api/datasources/proxy/uid/...`)**
+| Message                                       | Cause                                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `HTTP 502 Bad Gateway`                        | Grafana cannot reach the URL, or does not trust the certificate. See the Grafana log.  |
+| `HTTP 401`                                    | Wrong user, password or token                                                          |
+| `Splunk did not return a search job`          | The URL points to Splunk Web instead of the management port                            |
+| `Splunk search was still RUNNING after …`     | Narrow the search or raise "Max polls"                                                 |
+| `The time range … exceeds the limit`          | Choose a shorter range or raise "Max time range"                                       |
 
-- The data source UID in the panel might be stale. Re-select the data source in the panel, or save/reload the dashboard.
+The query inspector of a panel shows the requests, including the final SPL. If a browser tab is closed during a search, Splunk removes the job by itself after about ten minutes at most.
 
-**Empty results, but SPL works in Splunk UI**
+## Development
 
-- Check variable expansion/quoting. Use `inspect` to confirm the final `search=` body.
-- Try the exact-match example with `regex _raw="(^|[^0-9/])$sysloginterface([^0-9/]|$)"` for interface fields.
+Needs Node.js 22 and Docker.
 
-**Unexpected token '<' / HTML instead of JSON**
+```bash
+npm ci
+npm run dev         # build and watch
+npm run server      # Grafana on http://localhost:3000 (admin/admin) with a mock of Splunk
 
-- You’re likely hitting a reverse proxy/page rather than Splunk’s REST (or not going through Grafana’s proxy). Ensure the request is proxied via `/api/datasources/proxy/uid/<UID>/services/...`.
+npm run typecheck && npm run lint && npm run test:ci
+npm run e2e         # browser tests, need the running server
+```
 
-**Permission or TLS errors**
+`GRAFANA_VERSION=13.4.1 npm run server` selects the Grafana version. To use a real Splunk, set `SPLUNK_URL`, `SPLUNK_USERNAME` and `SPLUNK_PASSWORD`. The browser tests work with both.
 
-- Splunk user must be allowed to run searches via REST.
-- For self-signed certs, enable “Skip TLS Verify”.
-
----
-
-## FAQ
-
-**Does it support bearer tokens?**  
-Yes, but this setup primarily targets **Basic Auth** from Grafana’s HTTP settings.
-
-**Where is “Access = Server” configured?**  
-Grafana’s data source HTTP settings and proxy automatically make requests “server-side”. In the plugin, we call `getBackendSrv().datasourceRequest` (no browser direct calls).
-
-**Which Splunk port?**  
-The management API is typically **8089** (HTTPS).
-
----
+A release is built by GitHub Actions when a tag `v<version>` is pushed. The version comes from `package.json`.
 
 ## License
 

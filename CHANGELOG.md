@@ -7,6 +7,45 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ---
 
+## [2.0.0] - 2026-12-28
+
+### Breaking changes
+
+- **The guardrails now apply to every data source.** Before, the settings page showed them as active, but they were only enforced after a value had been changed. Panels with a range of more than 24 hours are blocked until "Max time range" is raised or safe mode is turned off.
+- **Queries return all columns** instead of only `time`, `host` and `message`. Panels with raw events get more columns; use `| table _time host _raw` to choose them. Rows without `_time` no longer get the current time.
+- Grafana 12.1.0 is the minimum version.
+- Failed queries are shown as errors of the panel, not as table rows.
+
+### Added
+
+- Numbers and times have the right type, so `timechart` and `stats` work in graphs without transformations.
+- Variables with several values in comparisons: `host=$host`, `host!=$host`, `host="$host*"` and `host IN ($host)`.
+- Warnings of Splunk and results cut off by "Max rows" are shown in the panel.
+- `search` is added to queries that start with a term such as `index=main`.
+- Ctrl+Enter (Cmd+Enter) runs a query.
+- Unit tests, browser tests on Grafana 12 and 13, and CI.
+
+### Changed
+
+- Banned commands only match commands. Searching for a word such as "rest" is no longer blocked.
+- Values of variables are escaped, so they cannot change the structure of a search.
+- The search job is stopped and deleted when a panel is closed or refreshed. Splunk also ends running jobs that nobody asks for any more.
+
+### Fixed
+
+- A failed search was polled until the limit and then reported without a reason. The message of Splunk is shown at once.
+- Paused and finalizing jobs counted as finished, so incomplete results looked complete.
+- "Request timeout" and "Override banned list" had no effect.
+- Errors in variable queries were shown as an empty list.
+- The token was not sent if the suggested header name was left unchanged.
+- The logo was invisible in the dark theme.
+
+### Removed
+
+- The unused Go backend, which only returned template data.
+
+---
+
 ## [1.0.0] - 2025-08-25
 
 ### Added

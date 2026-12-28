@@ -1,14 +1,15 @@
 apiVersion: 1
 
 datasources:
-  - name: 'splunk-datasource'
-    type: 'mnemosyne-splunk-datasource'
+  - name: Splunk
+    uid: splunk-test
+    type: mnemosyne-splunk-datasource
     access: proxy
-    isDefault: false
-    orgId: 1
-    version: 1
-    editable: true
+    url: $SPLUNK_URL
+    basicAuth: true
+    basicAuthUser: $SPLUNK_USERNAME
     jsonData:
-      path: '/resources'
+      # Only for the local test setup
+      tlsSkipVerify: true
     secureJsonData:
-      apiKey: 'api-key'
+      basicAuthPassword: $SPLUNK_PASSWORD
