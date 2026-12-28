@@ -75,8 +75,12 @@ jobs:
           mv release/mnemosyne-splunk-datasource dist
       - run: docker compose up -d
       - run: curl --retry 60 --retry-delay 2 --retry-all-errors -fsS http://localhost:3000/api/health
-      - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
+      # The container has the matching browser, independent of the runner's operating system
+      - name: Browser tests
+        run: |
+          version=$(node -p "require('@playwright/test/package.json').version")
+          docker run --rm --network host --ipc=host --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI \
+            -v "$PWD:/work" -w /work "mcr.microsoft.com/playwright:v$version-noble" npm run e2e
       - if: failure()
         run: docker compose logs
       - if: failure()
