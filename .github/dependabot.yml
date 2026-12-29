@@ -1,3 +1,5 @@
+# Security alerts are on, but automatic security updates are off in the repository settings: they ignore the rules below
+# and raise the Grafana libraries. Those are provided by Grafana, the plugin itself contains no npm packages.
 version: 2
 
 updates:
@@ -14,8 +16,7 @@ updates:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
       # These stay at the oldest supported Grafana version, see grafanaDependency in src/plugin.json.
-      # Newer types would allow code that does not run there. "versions" also applies to security updates, which would
-      # otherwise raise them. Grafana itself provides these libraries, they are not part of the plugin.
+      # Newer types would allow code that does not run there.
       - dependency-name: '@grafana/data'
         versions: ['>=12.2.0']
       - dependency-name: '@grafana/runtime'
@@ -26,9 +27,6 @@ updates:
         versions: ['>=12.2.0']
     groups:
       npm:
-        patterns: ['*']
-      npm-security:
-        applies-to: security-updates
         patterns: ['*']
 
   - package-ecosystem: github-actions
