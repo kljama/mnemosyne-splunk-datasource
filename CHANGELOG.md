@@ -7,6 +7,29 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ---
 
+## [2.2.0] - 2026-12-29
+
+### Security
+
+- A link to a dashboard could add its own commands to a search, if the search used a variable with a single value without quotes, such as `host=$host`, or a variable with several values inside of a text. Values now stay inside their comparison or text.
+- Grafana users without the admin role can only use the search API of Splunk through the data source. Before, they could call every part of the Splunk API that the configured Splunk user may use.
+- More commands that write data or run scripts are blocked by default: `outputcsv`, `dump`, `createrss`, `meventcollect`, `tscollect`, and `stash`, `summaryindex`, `sumindex` and `run`, which are other names of blocked commands. A data source with its own list keeps that list.
+
+### Changed
+
+- A variable with a single value gets quotes in comparisons if it contains more than letters, digits and `_ . : / * @ % + -`. If it is meant to be a part of the search, use `${name:raw}`.
+
+### Added
+
+- Variables with several values inside of a text: `"link $state"` becomes `("link up" OR "link down")`.
+- Releases have a build attestation, see "Installation" in the README.
+
+### Fixed
+
+- Searches with spaces around the first `=`, such as `index = main`.
+
+---
+
 ## [2.1.0] - 2026-12-29
 
 ### Added

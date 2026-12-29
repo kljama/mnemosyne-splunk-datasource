@@ -24,12 +24,17 @@
           "queryText": "| makeresults count=3 | streamstats count as n | eval host=\"sw-\".n | table host"
         },
         "current": {
-          "text": [
-            "sw-1"
-          ],
-          "value": [
-            "sw-1"
-          ]
+          "text": ["sw-1"],
+          "value": ["sw-1"]
+        }
+      },
+      {
+        "name": "single",
+        "type": "textbox",
+        "query": "sw-1",
+        "current": {
+          "text": "sw-1",
+          "value": "sw-1"
         }
       }
     ]
@@ -82,6 +87,31 @@
             "uid": "splunk-test"
           },
           "queryText": "search index=main | nosuchcmd"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Single value",
+      "type": "table",
+      "datasource": {
+        "type": "mnemosyne-splunk-datasource",
+        "uid": "splunk-test"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "mnemosyne-splunk-datasource",
+            "uid": "splunk-test"
+          },
+          "queryText": "| makeresults count=3 | streamstats count as n | eval host=\"sw-\".n | search host=$single | table host n"
         }
       ]
     }

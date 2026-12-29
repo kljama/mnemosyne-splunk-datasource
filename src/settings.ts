@@ -2,14 +2,25 @@ import type { SplunkDataSourceOptions } from './types';
 
 export const DEFAULT_BANNED_COMMANDS = [
   'outputlookup',
+  'outputcsv',
+  'dump',
+  'createrss',
   'sendemail',
   'rest',
   'delete',
   'collect',
+  // Other names of "collect"
+  'stash',
+  'summaryindex',
+  'sumindex',
   'sendalert',
   'runshellscript',
   'script',
+  // Another name of "script"
+  'run',
   'mcollect',
+  'meventcollect',
+  'tscollect',
   'loadjob',
   'map\\s+\\[',
 ].join('\n');
