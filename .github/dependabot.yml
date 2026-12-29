@@ -1,40 +1,54 @@
-# Security alerts are on, but automatic security updates are off in the repository settings: they ignore the rules below
-# and raise the Grafana libraries. Those are provided by Grafana, the plugin itself contains no npm packages.
 version: 2
-
 updates:
   - package-ecosystem: npm
-    directory: /
+    directory: '/'
     schedule:
-      interval: monthly
-    # New releases that turn out to be broken or malicious are usually withdrawn within days.
+      interval: 'weekly'
+    # Wait before updating to help circumvent supply chain attacks
     cooldown:
       default-days: 7
-    ignore:
-      # The build tools come from Grafana's plugin template and only fit together in certain major versions.
-      # Update them with "npx @grafana/create-plugin@latest update".
-      - dependency-name: '*'
-        update-types: ['version-update:semver-major']
-      # These stay at the oldest supported Grafana version, see grafanaDependency in src/plugin.json.
-      # Newer types would allow code that does not run there.
-      - dependency-name: '@grafana/data'
-        versions: ['>=12.2.0']
-      - dependency-name: '@grafana/runtime'
-        versions: ['>=12.2.0']
-      - dependency-name: '@grafana/schema'
-        versions: ['>=12.2.0']
-      - dependency-name: '@grafana/ui'
-        versions: ['>=12.2.0']
+      # Exclude plugin-e2e to prevent false positives with canary e2e tests
+      exclude:
+        - '@grafana/plugin-e2e'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
     groups:
-      npm:
-        patterns: ['*']
+      unit-test:
+        patterns:
+          - '@testing-library/*'
+          - 'jest*'
+          - '@types/jest'
+      eslint:
+        patterns:
+          - '@grafana/eslint-config'
+          - 'eslint*'
+          - '@typescript-eslint/*'
+          - '@stylistic/*'
+      grafana:
+        patterns:
+          - '@grafana/*'
+        dependency-type: 'production'
+        update-types:
+          - 'minor'
+          - 'patch'
+      react:
+        patterns:
+          - 'react'
+          - 'react-dom'
+          - '@types/react'
+          - '@types/react-dom'
+        update-types:
+          - 'minor'
+          - 'patch'
 
-  - package-ecosystem: github-actions
-    directory: /
+  - package-ecosystem: 'github-actions'
+    directory: '/'
     schedule:
-      interval: monthly
+      interval: 'weekly'
     cooldown:
       default-days: 7
-    groups:
-      actions:
-        patterns: ['*']
+    commit-message:
+      prefix: 'chore(ci)'
+    open-pull-requests-limit: 5

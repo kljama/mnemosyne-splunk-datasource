@@ -2,8 +2,8 @@ import fs from 'fs';
 import process from 'process';
 import os from 'os';
 import path from 'path';
-import { SOURCE_DIR } from './constants.ts';
 import { glob } from 'node:fs/promises';
+import { SOURCE_DIR } from './constants.ts';
 
 export function isWSL() {
   if (process.platform !== 'linux') {

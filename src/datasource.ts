@@ -115,7 +115,7 @@ export class DataSource extends DataSourceApi<SplunkQuery, SplunkDataSourceOptio
     query: SplunkQuery | string,
     options?: { scopedVars?: ScopedVars }
   ): Promise<MetricFindValue[]> {
-    const text = typeof query === 'string' ? query : query?.queryText ?? '';
+    const text = typeof query === 'string' ? query : (query?.queryText ?? '');
     if (!text.trim()) {
       return [];
     }

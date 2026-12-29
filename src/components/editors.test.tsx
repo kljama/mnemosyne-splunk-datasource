@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import type { DataSourceSettings } from '@grafana/data';
-import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { resolveSettings } from '../settings';
 import type { SplunkDataSourceOptions, SplunkSecureJsonData } from '../types';
@@ -79,6 +78,13 @@ describe('SplEditor', () => {
     fireEvent.blur(input);
     expect(onCommit).toHaveBeenCalledWith('search b');
     expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes over a query that was changed elsewhere', () => {
+    const { rerender } = render(<SplEditor id="x" label="SPL" value="search a" onCommit={jest.fn()} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'half typed' } });
+    rerender(<SplEditor id="x" label="SPL" value="search b" onCommit={jest.fn()} />);
+    expect(screen.getByRole('textbox')).toHaveValue('search b');
   });
 
   it('commits the current text before running it', () => {

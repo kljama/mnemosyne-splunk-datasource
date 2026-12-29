@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Alert, Button, InlineField, LinkButton, Stack, TextArea } from '@grafana/ui';
 
 interface Props {
@@ -19,9 +19,14 @@ const DOCS_URL = 'https://docs.splunk.com/Documentation/Splunk/latest/SearchRefe
 /** Text area for SPL. Changes are passed on when the field loses focus, with Ctrl/Cmd+Enter and with "Run". */
 export function SplEditor({ id, label, value, rows = 6, placeholder, check, onCommit, onRun }: Props) {
   const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  // Takes over a query that was changed elsewhere, e.g. by the filter buttons of a log line.
+  const [lastValue, setLastValue] = useState(value);
+  if (value !== lastValue) {
+    setLastValue(value);
+    setText(value);
+  }
 
-  const blocked = text.trim() ? check?.(text) ?? null : null;
+  const blocked = text.trim() ? (check?.(text) ?? null) : null;
 
   const commit = (next: string) => {
     if (next !== value) {
