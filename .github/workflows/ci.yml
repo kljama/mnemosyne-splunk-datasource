@@ -8,6 +8,10 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+  # Finds out if a new Grafana release breaks the plugin, also when nothing changes here
+  schedule:
+    - cron: '17 5 * * 3'
+  workflow_dispatch:
 
 permissions:
   contents: read

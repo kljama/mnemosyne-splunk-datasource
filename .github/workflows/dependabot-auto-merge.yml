@@ -1,0 +1,29 @@
+# Merges minor and patch updates of npm packages once the required checks of the main branch have passed.
+# Left to a person: major versions, and all updates of GitHub Actions, because those run with write access in a release.
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+    steps:
+      - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        id: metadata
+      - if: contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), steps.metadata.outputs.update-type)
+        run: gh pr merge --auto --squash "$PR_URL"
+      # Dependabot can add a major version to a pull request that is already open
+      - if: '!contains(fromJSON(''["version-update:semver-minor", "version-update:semver-patch"]''), steps.metadata.outputs.update-type)'
+        run: gh pr merge --disable-auto "$PR_URL" || true
