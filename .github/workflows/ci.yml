@@ -127,6 +127,19 @@ jobs:
       - if: failure()
         run: docker compose logs
 
+  # Required by the protection of the main branch. The names of the e2e tests change with every Grafana release.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [build, resolve-versions, playwright-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: test "$FAILED" = false
+
   release:
     if: github.ref_type == 'tag'
     needs: [build, playwright-tests]
