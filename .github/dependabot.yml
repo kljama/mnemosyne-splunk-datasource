@@ -14,15 +14,16 @@ updates:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
       # These stay at the oldest supported Grafana version, see grafanaDependency in src/plugin.json.
-      # Newer types would allow code that does not run there.
+      # Newer types would allow code that does not run there. "versions" also applies to security updates, which would
+      # otherwise raise them. Grafana itself provides these libraries, they are not part of the plugin.
       - dependency-name: '@grafana/data'
-        update-types: ['version-update:semver-minor']
+        versions: ['>=12.2.0']
       - dependency-name: '@grafana/runtime'
-        update-types: ['version-update:semver-minor']
+        versions: ['>=12.2.0']
       - dependency-name: '@grafana/schema'
-        update-types: ['version-update:semver-minor']
+        versions: ['>=12.2.0']
       - dependency-name: '@grafana/ui'
-        update-types: ['version-update:semver-minor']
+        versions: ['>=12.2.0']
     groups:
       npm:
         patterns: ['*']
