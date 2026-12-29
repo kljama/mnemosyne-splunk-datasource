@@ -18,7 +18,13 @@ A small and fast data source that shows Splunk logs in Grafana. You write SPL, r
 Download the zip file of the [latest release](https://github.com/kljama/mnemosyne-splunk-datasource/releases/latest) and unpack it into the plugin directory:
 
 ```bash
-unzip mnemosyne-splunk-datasource-2.1.0.zip -d /var/lib/grafana/plugins/
+unzip mnemosyne-splunk-datasource-2.2.0.zip -d /var/lib/grafana/plugins/
+```
+
+To check that the file was built by this repository, use the GitHub CLI:
+
+```bash
+gh attestation verify mnemosyne-splunk-datasource-2.2.0.zip --repo kljama/mnemosyne-splunk-datasource
 ```
 
 The plugin is not signed, so Grafana has to allow it in `grafana.ini`:
@@ -54,15 +60,15 @@ Add the data source **Splunk Search** under **Connections → Data sources**.
 
 ### Banned commands
 
-By default these commands are blocked: `outputlookup`, `sendemail`, `rest`, `delete`, `collect`, `sendalert`, `runshellscript`, `script`, `mcollect`, `loadjob`, and `map` with a subsearch in brackets.
+By default these commands are blocked: `outputlookup`, `outputcsv`, `dump`, `createrss`, `sendemail`, `sendalert`, `rest`, `delete`, `collect` (also as `stash`, `summaryindex` and `sumindex`), `mcollect`, `meventcollect`, `tscollect`, `runshellscript`, `script` (also as `run`), `loadjob`, and `map` with a subsearch in brackets.
 
 With "Use own list" you can replace the list. A plain word matches the command of that name, also in subsearches, but not the same word in a search text. Any other line is a regular expression for the whole search.
 
 ### Security
 
-**The limits and the banned commands prevent mistakes. They are not a security boundary.** They run in the browser, and everyone who may query the data source can also call the Splunk API through Grafana's proxy, with the rights of the configured Splunk user.
+**The limits and the banned commands prevent mistakes. They are not a security boundary.** They run in the browser, and everyone who may query the data source can also send any search directly through Grafana's proxy, with the rights of the configured Splunk user. The rest of the Splunk API, for example its users and inputs, is only open to Grafana admins.
 
-Use a dedicated Splunk user for Grafana. Its role should only have the capabilities and indexes that the dashboards need, plus limits for search time range and concurrent searches.
+Use a dedicated Splunk user for Grafana, never an admin. Its role should only have the capabilities and indexes that the dashboards need, plus limits for search time range and concurrent searches.
 
 ## Usage
 
@@ -113,7 +119,9 @@ Variables with several values work in comparisons:
 | `host!=$host`      | `(host!="a" AND host!="b")` |
 | `host IN ($host)`  | `host IN ("a", "b")`       |
 
-Quotes and backslashes in values are escaped. For anything else use a [format option](https://grafana.com/docs/grafana/latest/dashboards/variables/variable-syntax/) of Grafana such as `${host:regex}`.
+The same works for a text such as `"link $state"`. In comparisons and texts, a value from a dashboard link cannot add anything to the search. In other places, such as `index=main $terms`, it can: use such variables only if every viewer may write their own searches.
+
+To insert a value unchanged, for example a part of an expression in `eval x=${part:raw}`, or in another format, use a [format option](https://grafana.com/docs/grafana/latest/dashboards/variables/variable-syntax/) of Grafana such as `${host:regex}`.
 
 To match an interface name exactly, so that `1/0/9` does not find `21/0/90`:
 

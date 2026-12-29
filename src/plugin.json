@@ -30,6 +30,13 @@
     "version": "%VERSION%",
     "updated": "%TODAY%"
   },
+  "routes": [
+    { "path": "services/search/jobs", "method": "*" },
+    { "path": "services/search/v2/jobs", "method": "GET" },
+    { "path": "services/server/info", "method": "GET" },
+    { "path": "s", "method": "*", "reqRole": "Admin" },
+    { "path": "%", "method": "*", "reqRole": "Admin" }
+  ],
   "dependencies": {
     "grafanaDependency": ">=12.1.0",
     "plugins": []

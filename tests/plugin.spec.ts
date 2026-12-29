@@ -22,6 +22,38 @@ test.describe('dashboard', () => {
   });
 });
 
+test.describe('security', () => {
+  test('keeps the values from the link of a dashboard inside their comparisons', async ({ page }) => {
+    const searches: string[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().endsWith('/search/jobs')) {
+        searches.push(new URLSearchParams(r.postData() ?? '').get('search') ?? '');
+      }
+    });
+    // One variable with several values and one with a single value
+    await page.goto(
+      `${DASHBOARD}?var-host=${encodeURIComponent('a OR n=1')}&var-single=${encodeURIComponent('b OR n=2')}`
+    );
+    await expect.poll(() => searches.find((s) => s.includes('a OR n=1'))).toContain('host="a OR n=1"');
+    await expect.poll(() => searches.find((s) => s.includes('b OR n=2'))).toContain('host="b OR n=2"');
+  });
+
+  test('lets viewers search, but not use the rest of the Splunk API', async ({ page, playwright, baseURL }) => {
+    const login = `viewer-${Date.now()}`;
+    const created = await page.request.post('/api/admin/users', { data: { login, name: login, password: login } });
+    expect(created.ok()).toBe(true);
+    const viewer = await playwright.request.newContext({ baseURL });
+    expect((await viewer.post('/login', { data: { user: login, password: login } })).ok()).toBe(true);
+    const splunk = '/api/datasources/proxy/uid/splunk-test/services';
+
+    const form = { search: `${HOSTS} | table host`, output_mode: 'json' };
+    expect((await viewer.post(`${splunk}/search/jobs`, { form })).status()).toBe(201);
+    expect((await viewer.get(`${splunk}/authentication/users`)).status()).toBe(403);
+    expect((await viewer.post(`${splunk}/receivers/simple`, { data: 'x' })).status()).toBe(403);
+    await viewer.dispose();
+  });
+});
+
 test.describe('explore', () => {
   test('shows raw events as logs and filters by a field', async ({ page }) => {
     const splunk = '/api/datasources/proxy/uid/splunk-test/services/receivers/simple';

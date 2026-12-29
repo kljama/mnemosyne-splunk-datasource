@@ -7,6 +7,11 @@ const variables: Record<string, unknown> = {
   device: 'sw',
   evil: 'x" | delete | eval a="',
   dollar: ['$device', 'b'],
+  state: ['up', 'down'],
+  span: '5m',
+  link: 'x | outputcsv stolen',
+  links: ['a', ' index=secret '],
+  mark: '\u00000\u0000',
 };
 
 /** Calls the formatter like Grafana does: with the raw value, unless the variable has its own format. */
@@ -41,6 +46,14 @@ describe('interpolateSpl', () => {
     // A multi-value variable with one selected value
     ['host="$one"', 'host="sw-0"'],
     ['host=$one', 'host="sw-0"'],
+    ['"link $one"', '"link sw-0"'],
+    ['"link $state"', '("link up" OR "link down")'],
+    ['"$state $state"', '("up up" OR "down down")'],
+    ['msg="$state on $one"', '(msg="up on sw-0" OR msg="down on sw-0")'],
+    // Numbers, spans and field names stay as they are
+    ['timechart span=$span count', 'timechart span=5m count'],
+    ['where a==$device', 'where a==sw'],
+    ['where a>=$span', 'where a>=5m'],
     // Left to Grafana or unknown
     ['host IN (${host:csv})', 'host IN (<csv>)'],
     ['host=$unknown', 'host=$unknown'],
@@ -50,8 +63,22 @@ describe('interpolateSpl', () => {
     expect(interpolate(text)).toBe(expected);
   });
 
-  it('does not let a value leave its string', () => {
-    expect(interpolate('host="$evil"')).toBe('host="x\\" | delete | eval a=\\""');
+  // Anyone can put values into the link to a dashboard, e.g. ?var-host=x | outputcsv stolen
+  it.each([
+    ['host="$evil"', 'host="x\\" | delete | eval a=\\""'],
+    ['host=$link', 'host="x | outputcsv stolen"'],
+    ['host=$link*', 'host="x | outputcsv stolen*"'],
+    ['"http status"=$link', '"http status"="x | outputcsv stolen"'],
+    ['where n>$link', 'where n>"x | outputcsv stolen"'],
+    ['"$links"', '("a" OR " index=secret ")'],
+    ['search "say host=$links"', 'search ("say host=a" OR "say host= index=secret ")'],
+    ['host=$links "$mark"', '(host="a" OR host=" index=secret ") "0"'],
+  ])('keeps a value in its place: %s', (text, expected) => {
+    expect(interpolate(text)).toBe(expected);
+  });
+
+  it('rejects two variables with several values in one text', () => {
+    expect(() => interpolate('msg="$host $state"')).toThrow('Only one variable with several values');
   });
 });
 
@@ -74,7 +101,10 @@ describe('ensureSearchCommand', () => {
     ['"some text"', 'search "some text"'],
     ['NOT host=a', 'search NOT host=a'],
     ['  search index=main', 'search index=main'],
+    ['index = main', 'search index = main'],
+    ['host != a', 'search host != a'],
     ['| makeresults', '| makeresults'],
+    ['makeresults| head 1', 'makeresults| head 1'],
     ['`my_macro`', '`my_macro`'],
     ['makeresults count=1', 'makeresults count=1'],
   ])('%s -> %s', (spl, expected) => {

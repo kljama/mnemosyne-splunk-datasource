@@ -8,6 +8,7 @@ const SEARCHES = {
   [`${HOSTS} | table host`]: [1, 2, 3].map((n) => ({ host: `sw-${n}` })),
   [`${HOSTS} | table host n`]: [1, 2, 3].map(row),
   [`${HOSTS} | search host="sw-1" | table host n`]: [row(1)],
+  [`${HOSTS} | search host=sw-1 | table host n`]: [row(1)],
   [`${HOSTS} | search (host="sw-1" OR host="sw-2") | table host n`]: [row(1), row(2)],
 };
 const AUTHORIZATION = `Basic ${Buffer.from('admin:mock').toString('base64')}`;
