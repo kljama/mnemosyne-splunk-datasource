@@ -1,0 +1,41 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    # New releases that turn out to be broken or malicious are usually withdrawn within days.
+    cooldown:
+      default-days: 7
+    ignore:
+      # The build tools come from Grafana's plugin template and only fit together in certain major versions.
+      # Update them with "npx @grafana/create-plugin@latest update".
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+      # These stay at the oldest supported Grafana version, see grafanaDependency in src/plugin.json.
+      # Newer types would allow code that does not run there.
+      - dependency-name: '@grafana/data'
+        update-types: ['version-update:semver-minor']
+      - dependency-name: '@grafana/runtime'
+        update-types: ['version-update:semver-minor']
+      - dependency-name: '@grafana/schema'
+        update-types: ['version-update:semver-minor']
+      - dependency-name: '@grafana/ui'
+        update-types: ['version-update:semver-minor']
+    groups:
+      npm:
+        patterns: ['*']
+      npm-security:
+        applies-to: security-updates
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
