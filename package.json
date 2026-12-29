@@ -68,7 +68,7 @@
     "node": ">=24.5"
   },
   "dependencies": {
-    "@emotion/css": "11.13.5",
+    "@emotion/css": "11.13.4",
     "@grafana/data": "13.4.0",
     "@grafana/i18n": "13.4.0",
     "@grafana/runtime": "13.4.0",
