@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { DataSourceSettings } from '@grafana/data';
+import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { resolveSettings } from '../settings';
 import type { SplunkDataSourceOptions, SplunkSecureJsonData } from '../types';
