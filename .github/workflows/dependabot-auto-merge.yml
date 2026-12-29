@@ -5,12 +5,15 @@ name: Dependabot auto-merge
 on:
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '41 5 * * 0'
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   auto-merge:
-    if: github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/')
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -18,7 +21,6 @@ jobs:
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       PR_URL: ${{ github.event.pull_request.html_url }}
     steps:
       - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
@@ -28,13 +30,24 @@ jobs:
       # Dependabot can add a major version to a pull request that is already open
       - if: '!contains(fromJSON(''["version-update:semver-minor", "version-update:semver-patch"]''), steps.metadata.outputs.update-type)'
         run: gh pr merge --disable-auto "$PR_URL" || true
-      # GitHub only deletes a branch by itself if a person has merged it
-      - name: Delete the branches of earlier merges
-        run: |
-          gh pr list --state merged --limit 30 --json headRefName,headRefOid \
+
+  # GitHub only deletes a branch by itself if a person has merged it. Runs before the weekly updates of Dependabot.
+  delete-merged-branches:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          gh pr list --state merged --limit 50 --json headRefName,headRefOid \
             --jq '.[] | select(.headRefName | startswith("dependabot/")) | "\(.headRefOid) \(.headRefName)"' |
             while read -r sha branch; do
-              # Only if nothing was pushed to it since
+              # Only if nothing was pushed to it since the merge
               if [ "$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha 2>/dev/null)" = "$sha" ]; then
                 gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$branch"
                 echo "deleted $branch"
