@@ -1,4 +1,4 @@
-# Minor and patch updates of npm packages are merged by workflows/dependabot-auto-merge.yml.
+# Minor and patch updates of npm packages are merged automatically, see workflows/dependabot-auto-merge.yml.
 version: 2
 updates:
   - package-ecosystem: npm
