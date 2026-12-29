@@ -10,6 +10,17 @@ updates:
       # Exclude plugin-e2e to prevent false positives with canary e2e tests
       exclude:
         - '@grafana/plugin-e2e'
+    # Only major versions that do not fit the plugin template yet. "version-update" leaves security updates alone.
+    ignore:
+      # eslint-plugin-react, which @grafana/eslint-config needs, supports ESLint up to 9
+      - dependency-name: 'eslint'
+        update-types: ['version-update:semver-major']
+      # typescript-eslint supports TypeScript up to 6.0
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
+      # Has to match the Node.js version in .nvmrc
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
     open-pull-requests-limit: 5
     commit-message:
       prefix: 'chore'
