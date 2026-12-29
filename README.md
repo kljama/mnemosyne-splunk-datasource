@@ -1,8 +1,8 @@
 # Splunk Data Source Plugin for Grafana
 
-Query Splunk with SPL directly from Grafana dashboards. The plugin has no backend part: it creates a Splunk search job, waits for it and fetches the results through Grafana's data source proxy.
+A small and fast data source that shows Splunk logs in Grafana. You write SPL, raw events appear as logs and everything else as a table or graph. The plugin has no backend part, all requests go through Grafana's data source proxy.
 
-![Query editor](https://raw.githubusercontent.com/kljama/mnemosyne-splunk-datasource/main/src/img/screenshot1.png)
+![Splunk logs in Explore](https://raw.githubusercontent.com/kljama/mnemosyne-splunk-datasource/main/src/img/screenshot1.png)
 
 |         | Tested with                                |
 | ------- | ------------------------------------------ |
@@ -18,7 +18,7 @@ Query Splunk with SPL directly from Grafana dashboards. The plugin has no backen
 Download the zip file of the [latest release](https://github.com/kljama/mnemosyne-splunk-datasource/releases/latest) and unpack it into the plugin directory:
 
 ```bash
-unzip mnemosyne-splunk-datasource-2.0.0.zip -d /var/lib/grafana/plugins/
+unzip mnemosyne-splunk-datasource-2.1.0.zip -d /var/lib/grafana/plugins/
 ```
 
 The plugin is not signed, so Grafana has to allow it in `grafana.ini`:
@@ -45,12 +45,12 @@ Add the data source **Splunk Search** under **Connections → Data sources**.
 | Safe mode            | on      | Enforces "Max time range"                           |
 | Max time range (s)   | 86400   | Longest range of a panel, 0 = no limit              |
 | Max rows             | 2000    | Rows per query, 0 = no limit                        |
-| Page size            | 200     | Rows per request, at most 5000                      |
-| Poll interval (ms)   | 1000    | Time between two status checks of a job             |
-| Max polls            | 30      | Status checks before a search is given up           |
+| Page size            | 2000    | Rows per request, at most 5000                      |
+| Poll interval (ms)   | 1000    | Longest time between two status checks of a job     |
+| Max polls            | 30      | Max polls × poll interval = longest wait, here 30 s |
 | Request timeout (ms) | 30000   | Limit for each HTTP request, 0 = none               |
 
-A panel shows a warning if "Max rows" cut off its result.
+"Max rows" is sent to Splunk as `| head`, so a search for raw events ends as soon as it has enough of them. A panel shows a warning if its result was cut off.
 
 ### Banned commands
 
@@ -73,9 +73,21 @@ index=syslog host="$device*"
 
 The time range of the panel is used, unless the search sets `earliest` and `latest` itself. A leading `search` is added if a query starts with a term like `index=`. Ctrl+Enter (Cmd+Enter) runs the query.
 
-### Results
+### Logs
 
-All columns are returned in the order that Splunk gives them:
+A search for raw events, such as `index=syslog host="sw-1"`, is shown as logs in Explore and in the logs panel. Open a line to see its fields. In Explore, the buttons next to a field add a filter to the search.
+
+Grafana colours the lines by the field `level`. If your events call it something else, copy it:
+
+```spl
+index=syslog | eval level=severity
+```
+
+Searches that end with a command like `table`, `stats` or `timechart` are shown as a table or graph.
+
+### Columns
+
+Raw events start with `time` and the event text, without empty fields and without technical ones such as `punct` or `date_hour`. All other searches return every column in the order that Splunk gives them. In both cases:
 
 - `_time` becomes `time`, and `_raw` becomes `message` if the search has no field of that name.
 - Other fields that start with `_` are left out.
@@ -115,7 +127,7 @@ index=syslog host="$device*"
 | Message                                       | Cause                                                                                  |
 | --------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `HTTP 502 Bad Gateway`                        | Grafana cannot reach the URL, or does not trust the certificate. See the Grafana log.  |
-| `HTTP 401`                                    | Wrong user, password or token                                                          |
+| `Unauthorized`, `call not properly authenticated` | Wrong user, password or token                                                      |
 | `Splunk did not return a search job`          | The URL points to Splunk Web instead of the management port                            |
 | `Splunk search was still RUNNING after …`     | Narrow the search or raise "Max polls"                                                 |
 | `The time range … exceeds the limit`          | Choose a shorter range or raise "Max time range"                                       |

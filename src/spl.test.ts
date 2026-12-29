@@ -1,5 +1,5 @@
 import type { TemplateSrv } from '@grafana/runtime';
-import { ensureSearchCommand, interpolateSpl } from './spl';
+import { addFilter, ensureSearchCommand, interpolateSpl } from './spl';
 
 const variables: Record<string, unknown> = {
   host: ['sw-0', 'sw-1'],
@@ -52,6 +52,18 @@ describe('interpolateSpl', () => {
 
   it('does not let a value leave its string', () => {
     expect(interpolate('host="$evil"')).toBe('host="x\\" | delete | eval a=\\""');
+  });
+});
+
+describe('addFilter', () => {
+  it('adds a filter, but not twice', () => {
+    const once = addFilter('index=main ', 'http status', 'say "hi"');
+    expect(once).toBe('index=main\n| search "http status"="say \\"hi\\""');
+    expect(addFilter(once, 'http status', 'say "hi"')).toBe(once);
+  });
+
+  it('keeps events without the field when it excludes a value', () => {
+    expect(addFilter('index=main', 'port', '1', true)).toBe('index=main\n| search NOT "port"="1"');
   });
 });
 

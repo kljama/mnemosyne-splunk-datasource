@@ -5,8 +5,9 @@ import type { SearchResult } from './splunkClient';
 const result = (partial: Partial<SearchResult>): SearchResult => ({
   fields: [],
   rows: [],
-  totalRows: partial.rows?.length ?? 0,
+  hasMore: false,
   messages: [],
+  isReport: true,
   ...partial,
 });
 const columns = (r: Partial<SearchResult>) =>
@@ -71,7 +72,7 @@ describe('toDataFrame', () => {
       result({
         fields: names('x'),
         rows: [{ x: '1' }],
-        totalRows: 5,
+        hasMore: true,
         messages: [
           { type: 'INFO', text: 'ignored' },
           { type: 'WARN', text: 'careful' },
@@ -80,8 +81,43 @@ describe('toDataFrame', () => {
     );
     expect(frame.meta?.notices).toEqual([
       { severity: 'warning', text: 'careful' },
-      { severity: 'warning', text: expect.stringContaining('first 1 of 5 rows') },
+      { severity: 'warning', text: expect.stringContaining('only the first 1 rows') },
     ]);
+  });
+
+  describe('raw events', () => {
+    const event = { _cd: '0:1', _raw: 'link down port=1/0/1', _time: '2026-12-28T12:00:00.000+00:00', host: 'sw-1' };
+    const events = (extra: object = {}, isReport = false) =>
+      toDataFrame(
+        'A',
+        result({
+          fields: names('_cd', '_raw', '_time', ...Object.keys(extra), 'host', 'port', 'punct', 'tag'),
+          rows: [{ ...event, ...extra, port: '1/0/1', punct: '__=//' }],
+          isReport,
+        })
+      );
+
+    it('are shown as logs, with time and content first and without noise or empty fields', () => {
+      const frame = events();
+      expect(frame.meta?.preferredVisualisationType).toBe('logs');
+      expect(frame.fields.map((f) => f.name)).toEqual(['time', 'message', 'host', 'port']);
+    });
+
+    it('keep the raw text as content if they have a "message" themselves', () => {
+      expect(events({ message: 'inner' }).fields.map((f) => f.name)).toEqual([
+        'time',
+        '_raw',
+        'message',
+        'host',
+        'port',
+      ]);
+    });
+
+    it('stay a table in the chosen order after a command such as "table"', () => {
+      const frame = events({}, true);
+      expect(frame.meta?.preferredVisualisationType).toBeUndefined();
+      expect(frame.fields.map((f) => f.name)).toEqual(['message', 'time', 'host', 'port', 'punct', 'tag']);
+    });
   });
 
   it('returns an empty frame for a search without results', () => {

@@ -22,6 +22,39 @@ test.describe('dashboard', () => {
   });
 });
 
+test.describe('explore', () => {
+  test('shows raw events as logs and filters by a field', async ({ page }) => {
+    const splunk = '/api/datasources/proxy/uid/splunk-test/services/receivers/simple';
+    const now = new Date().toISOString();
+    const written = await page.request.post(`${splunk}?index=main&sourcetype=plugin_test&host=sw-1`, {
+      headers: { 'Content-Type': 'text/plain' },
+      data: `${now} link down port=1/0/1 level=error\n${now} link up port=1/0/2 level=info`,
+    });
+    expect(written.ok()).toBe(true);
+
+    const queries = [{ refId: 'A', queryText: 'index=main sourcetype=plugin_test' }];
+    const panes = { a: { datasource: 'splunk-test', queries, range: { from: 'now-5m', to: 'now' } } };
+    const down = page.getByText('link down').first();
+    const up = page.getByText('link up').first();
+    // Splunk needs a moment to index new events.
+    await expect(async () => {
+      await page.goto(`/explore?schemaVersion=1&panes=${encodeURIComponent(JSON.stringify(panes))}`);
+      await expect(down).toBeVisible({ timeout: 5000 });
+      await expect(up).toBeVisible({ timeout: 1000 });
+    }).toPass();
+
+    await down.click();
+    // The details list the fields by name: host, index, level, port, ...
+    await page
+      .getByRole('button', { name: /^Filter for value/ })
+      .nth(3)
+      .click();
+    await expect(page.locator('textarea[name="queryText"]')).toHaveValue(/\| search "port"="1\/0\/1"/);
+    await expect(up).toHaveCount(0);
+    await expect(down).toBeVisible();
+  });
+});
+
 test.describe('query editor', () => {
   test('returns every column and removes the search job', async ({ panelEditPage, page }) => {
     const deleted = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/search/jobs/'));

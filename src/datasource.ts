@@ -7,6 +7,7 @@ import {
   DataSourceInstanceSettings,
   LoadingState,
   MetricFindValue,
+  QueryFixAction,
   ScopedVars,
 } from '@grafana/data';
 import { getTemplateSrv } from '@grafana/runtime';
@@ -14,7 +15,7 @@ import { Observable } from 'rxjs';
 import { toDataFrame, visibleColumns } from './frames';
 import { CommandGuard, createCommandGuard } from './guardrails';
 import { ResolvedSettings, resolveSettings } from './settings';
-import { ensureSearchCommand, interpolateSpl } from './spl';
+import { addFilter, ensureSearchCommand, interpolateSpl } from './spl';
 import { SplunkClient } from './splunkClient';
 import type { SplunkDataSourceOptions, SplunkQuery } from './types';
 
@@ -50,6 +51,15 @@ export class DataSource extends DataSourceApi<SplunkQuery, SplunkDataSourceOptio
 
   filterQuery(query: SplunkQuery): boolean {
     return !query.hide && Boolean(query.queryText?.trim());
+  }
+
+  /** The "filter for value" and "filter out value" buttons in the details of a log line. */
+  modifyQuery(query: SplunkQuery, { type, options }: QueryFixAction): SplunkQuery {
+    if (!options?.key || (type !== 'ADD_FILTER' && type !== 'ADD_FILTER_OUT')) {
+      return query;
+    }
+    const queryText = addFilter(query.queryText ?? '', options.key, options.value ?? '', type === 'ADD_FILTER_OUT');
+    return { ...query, queryText };
   }
 
   // Grafana unsubscribes when a panel is refreshed or closed. That stops the polling and deletes the Splunk job.

@@ -3,6 +3,8 @@ import type { SearchResult, SplunkField, SplunkRow } from './splunkClient';
 
 // Always text, even if every value looks like a number.
 const TEXT_FIELDS = new Set(['_raw', 'message', 'host', 'source', 'sourcetype', 'index', 'splunk_server']);
+// Added by Splunk to every raw event, without any use in a log view.
+const NOISE_FIELDS = /^(?:date_\w+|punct|linecount|timestartpos|timeendpos|splunk_server_group)$/;
 // No leading zeros: "007" is an identifier, not a number.
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
@@ -81,10 +83,25 @@ export function visibleColumns(fields: SplunkField[], rows: SplunkRow[]): Column
   return columns;
 }
 
-export function toDataFrame(refId: string, result: SearchResult): DataFrame {
-  const { rows, totalRows, messages } = result;
+/**
+ * Grafana takes the first time field and the first text field of a frame as time and content of a log line, so these
+ * come first. The other columns are shown as the fields of the line.
+ */
+function logColumns(columns: Column[], rows: SplunkRow[]): Column[] {
+  const first = ['_time', '_raw'].flatMap((source) => columns.filter((c) => c.source === source));
+  const others = columns.filter(
+    (c) => !first.includes(c) && !NOISE_FIELDS.test(c.source) && rows.some((row) => !isEmpty(row[c.source]))
+  );
+  return [...first, ...others];
+}
 
-  const fields = visibleColumns(result.fields, rows).map(({ source, name, type }) => {
+export function toDataFrame(refId: string, result: SearchResult): DataFrame {
+  const { rows, hasMore, messages, isReport } = result;
+
+  const columns = visibleColumns(result.fields, rows);
+  const isLogs = !isReport && ['_time', '_raw'].every((source) => columns.some((c) => c.source === source));
+
+  const fields = (isLogs ? logColumns(columns, rows) : columns).map(({ source, name, type }) => {
     const values = rows.map((row) => row[source]);
     if (source === '_time') {
       const times = convertAll(values, toTime);
@@ -103,12 +120,19 @@ export function toDataFrame(refId: string, result: SearchResult): DataFrame {
   const notices: QueryResultMetaNotice[] = messages
     .filter((m) => ['WARN', 'ERROR', 'FATAL'].includes(m.type))
     .map((m) => ({ severity: m.type === 'WARN' ? 'warning' : 'error', text: m.text }));
-  if (totalRows > rows.length) {
+  if (hasMore) {
     notices.push({
       severity: 'warning',
-      text: `Showing the first ${rows.length} of ${totalRows} rows. The limit is "Max rows" in the data source settings.`,
+      text: `Showing only the first ${rows.length} rows. The limit is "Max rows" in the data source settings.`,
     });
   }
 
-  return createDataFrame({ refId, fields, meta: notices.length ? { notices } : undefined });
+  return createDataFrame({
+    refId,
+    fields,
+    meta: {
+      ...(isLogs && { preferredVisualisationType: 'logs' }),
+      ...(notices.length > 0 && { notices }),
+    },
+  });
 }
