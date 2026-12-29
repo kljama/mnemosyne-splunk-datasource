@@ -82,7 +82,10 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 /** Talks to the Splunk REST API through Grafana's data source proxy. */
 export class SplunkClient {
-  constructor(private readonly baseUrl: string, private readonly settings: ResolvedSettings) {}
+  constructor(
+    private readonly baseUrl: string,
+    private readonly settings: ResolvedSettings
+  ) {}
 
   async ping(): Promise<void> {
     await this.request('GET', '/services/server/info?output_mode=json');

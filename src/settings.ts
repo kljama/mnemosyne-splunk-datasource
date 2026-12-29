@@ -72,6 +72,6 @@ export function resolveSettings(options: SplunkDataSourceOptions = {}): Resolved
     maxPolls: numberOr(options.maxPolls, d.maxPolls, 1),
     requestTimeoutMs: numberOr(options.requestTimeoutMs, d.requestTimeoutMs, 0),
     allowDangerousCommands: options.allowDangerousCommands ?? d.allowDangerousCommands,
-    bannedCommands: hasCustomBannedCommands(options) ? options.bannedCommands ?? d.bannedCommands : d.bannedCommands,
+    bannedCommands: hasCustomBannedCommands(options) ? (options.bannedCommands ?? d.bannedCommands) : d.bannedCommands,
   };
 }

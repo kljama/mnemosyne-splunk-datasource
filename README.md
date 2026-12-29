@@ -136,7 +136,7 @@ The query inspector of a panel shows the requests, including the final SPL. If a
 
 ## Development
 
-Needs Node.js 22 and Docker.
+Built with [Grafana's plugin template](https://grafana.com/developers/plugin-tools), the version is in `.config/.cprc.json`. Do not edit `.config`, update it with `npx @grafana/create-plugin@latest update`. Needs Node.js 24 and Docker.
 
 ```bash
 npm ci
@@ -147,7 +147,7 @@ npm run typecheck && npm run lint && npm run test:ci
 npm run e2e         # browser tests, need the running server
 ```
 
-`GRAFANA_VERSION=13.4.1 npm run server` selects the Grafana version. To use a real Splunk, set `SPLUNK_URL`, `SPLUNK_USERNAME` and `SPLUNK_PASSWORD`. The browser tests work with both.
+`GRAFANA_VERSION=12.1.0 npm run server` selects the Grafana version. To use a real Splunk, set `SPLUNK_URL`, `SPLUNK_USERNAME` and `SPLUNK_PASSWORD`. The browser tests work with both.
 
 A release is built by GitHub Actions when a tag `v<version>` is pushed. The version comes from `package.json`.
 
