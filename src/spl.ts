@@ -83,3 +83,9 @@ export function ensureSearchCommand(spl: string): string {
   const text = spl.trim();
   return /^(?:\||`|[a-z]+(?:\s|\||$))/i.test(text) && !/^NOT\s/.test(text) ? text : `search ${text}`;
 }
+
+/** Narrows a search to the results with this value, or to all others. Field names need quotes if they have spaces. */
+export function addFilter(spl: string, field: string, value: string, exclude = false): string {
+  const filter = `| search ${exclude ? 'NOT ' : ''}${quote(field)}=${quote(value)}`;
+  return spl.includes(filter) ? spl : `${spl.trim()}\n${filter}`;
+}

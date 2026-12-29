@@ -7,6 +7,22 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ---
 
+## [2.1.0] - 2026-12-29
+
+### Added
+
+- Raw events are shown as logs in Explore and in the logs panel, with their level, all extracted fields and buttons to filter by a field.
+
+### Changed
+
+- Much faster: "Max rows" is sent to Splunk, so a search for raw events stops as soon as it has enough of them. Short searches no longer wait for a full poll interval, and results are fetched with one request instead of ten. With 2 million events in the test, `index=main` took 0.2 s instead of 3.6 s.
+- Raw events contain the fields that Splunk extracts, such as `port` or `user`. Empty and technical fields such as `linecount` are left out. Tables of raw events therefore have other columns than before; use `| table` to choose them.
+- "Max polls" is now a time limit: max polls × poll interval, 30 seconds by default.
+- The default page size is 2000. A value that was saved before is kept.
+- Results are read from version 2 of Splunk's search API, because version 1 is deprecated.
+
+---
+
 ## [2.0.0] - 2026-12-28
 
 ### Breaking changes

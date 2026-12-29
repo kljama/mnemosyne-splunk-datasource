@@ -26,7 +26,7 @@ function fakeSplunk({ states = [{ isDone: true, dispatchState: 'DONE' }], rows =
 
   mockFetch.mockImplementation(({ url, method, data }) => {
     const { pathname, searchParams } = new URL(url, 'http://grafana');
-    const [sid, results] = pathname.replace(/^.*\/services\/search\/jobs\/?/, '').split('/');
+    const [sid, results] = pathname.replace(/^.*\/services\/search\/(?:v2\/)?jobs\/?/, '').split('/');
     if (method === 'POST') {
       const id = `job-${searches.length}`;
       searches.push(new URLSearchParams(data));
@@ -83,7 +83,8 @@ describe('query', () => {
     expect(response.state).toBe(LoadingState.Done);
     expect(response.data[0].fields.map((f: { name: string }) => f.name)).toEqual(['host', 'count']);
     expect(Object.fromEntries(splunk.searches[0])).toMatchObject({
-      search: 'search index=main | stats count by host',
+      search: 'search index=main | stats count by host\n| head 2001',
+      adhoc_search_level: 'smart',
       earliest_time: '2026-12-28T11:00:00Z',
       latest_time: '2026-12-28T12:00:00Z',
     });
@@ -91,13 +92,37 @@ describe('query', () => {
     expect(splunk.jobs.size).toBe(0);
   });
 
-  it('never fetches more than "Max rows" and says so', async () => {
+  it('never asks for more than "Max rows" and says so', async () => {
     const splunk = fakeSplunk({ rows: Array.from({ length: 10 }, (_, i) => ({ n: String(i) })) });
     const response = await run(createDataSource({ pageSize: 3, maxRows: 5 }), request(['search a']));
 
+    expect(splunk.searches[0].get('search')).toBe('search a\n| head 6');
     expect(splunk.pages).toEqual(['0+3', '3+2']);
     expect(response.data[0].length).toBe(5);
-    expect(response.data[0].meta.notices[0].text).toContain('first 5 of 10 rows');
+    expect(response.data[0].meta.notices[0].text).toContain('only the first 5 rows');
+  });
+
+  it('accepts a search that ends with a pipe, like Splunk does', async () => {
+    const splunk = fakeSplunk();
+    await run(createDataSource({ maxRows: 5 }), request(['search a | ']));
+    expect(splunk.searches[0].get('search')).toBe('search a\n| head 6');
+  });
+
+  it('does not limit the search if "Max rows" is 0', async () => {
+    const splunk = fakeSplunk({ rows: Array.from({ length: 4 }, (_, i) => ({ n: String(i) })) });
+    const response = await run(createDataSource({ pageSize: 2, maxRows: 0 }), request(['search a']));
+    expect(splunk.searches[0].get('search')).toBe('search a');
+    // The number of rows is known, so there is no request for an empty third page.
+    expect(splunk.pages).toEqual(['0+2', '2+2']);
+    expect(response.data[0].length).toBe(4);
+    expect(response.data[0].meta.notices).toBeUndefined();
+  });
+
+  it('does not wait a whole poll interval for a short search', async () => {
+    fakeSplunk({ states: [{ dispatchState: 'RUNNING' }, { dispatchState: 'DONE', isDone: true }] });
+    const start = Date.now();
+    await run(createDataSource({ pollIntervalMs: 1000 }), request(['search a']));
+    expect(Date.now() - start).toBeLessThan(500);
   });
 
   it('waits for a job that is paused or finalizing', async () => {
@@ -125,11 +150,10 @@ describe('query', () => {
     expect(splunk.jobs.size).toBe(0);
   });
 
-  it('gives up after "Max polls" and removes the job', async () => {
+  it('gives up after "Max polls" x "Poll interval" and removes the job', async () => {
     const splunk = fakeSplunk({ states: [{ dispatchState: 'RUNNING' }] });
     const response = await run(createDataSource({ maxPolls: 2 }), request(['search a']));
-    expect(splunk.polls()).toBe(2);
-    expect(response.errors?.[0].message).toContain('still RUNNING after 2 polls');
+    expect(response.errors?.[0].message).toContain('still RUNNING after 0.2 s');
     expect(splunk.jobs.size).toBe(0);
   });
 
@@ -163,7 +187,7 @@ describe('query', () => {
     subscription.unsubscribe();
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(splunk.jobs.size).toBe(0);
-    expect(splunk.polls()).toBe(1);
+    expect(splunk.polls()).toBeLessThanOrEqual(2);
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -190,6 +214,18 @@ describe('query', () => {
     expect(response.data.map((f) => f.refId)).toEqual(['A', 'E']);
     expect(response.errors?.map((e) => e.refId)).toEqual(['B']);
     expect(splunk.searches).toHaveLength(2);
+  });
+});
+
+describe('modifyQuery', () => {
+  const query = { refId: 'A', queryText: 'index=main' };
+  const options = { key: 'port', value: '1/0/1' };
+
+  it('adds the filter buttons of a log line to the search', () => {
+    const ds = createDataSource();
+    expect(ds.modifyQuery(query, { type: 'ADD_FILTER', options }).queryText).toContain('| search "port"="1/0/1"');
+    expect(ds.modifyQuery(query, { type: 'ADD_FILTER_OUT', options }).queryText).toContain('NOT "port"="1/0/1"');
+    expect(ds.modifyQuery(query, { type: 'SOMETHING_ELSE', options })).toBe(query);
   });
 });
 

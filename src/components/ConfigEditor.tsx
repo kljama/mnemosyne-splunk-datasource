@@ -23,8 +23,18 @@ const LIMITS: Array<{ key: NumberKey; label: string; tooltip: string; min: numbe
   { key: 'maxRangeSeconds', label: 'Max time range (s)', tooltip: 'Used in safe mode. 0 = no limit.', min: 0 },
   { key: 'maxRows', label: 'Max rows', tooltip: 'Rows returned per query. 0 = no limit.', min: 0 },
   { key: 'pageSize', label: 'Page size', tooltip: 'Rows fetched per request, at most 5000.', min: 1 },
-  { key: 'pollIntervalMs', label: 'Poll interval (ms)', tooltip: 'Time between two job status checks.', min: 100 },
-  { key: 'maxPolls', label: 'Max polls', tooltip: 'Status checks before a search is given up.', min: 1 },
+  {
+    key: 'pollIntervalMs',
+    label: 'Poll interval (ms)',
+    tooltip: 'Longest time between two job status checks.',
+    min: 100,
+  },
+  {
+    key: 'maxPolls',
+    label: 'Max polls',
+    tooltip: 'Max polls × poll interval is the longest wait for a search.',
+    min: 1,
+  },
   { key: 'requestTimeoutMs', label: 'Request timeout (ms)', tooltip: 'Limit per HTTP request. 0 = none.', min: 0 },
 ];
 

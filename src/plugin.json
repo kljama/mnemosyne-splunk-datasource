@@ -4,8 +4,9 @@
   "name": "Splunk Search",
   "id": "mnemosyne-splunk-datasource",
   "metrics": true,
+  "logs": true,
   "info": {
-    "description": "Query Splunk with SPL through its REST API, without a backend plugin.",
+    "description": "Shows Splunk logs and search results in Grafana. Small, fast and without a backend.",
     "author": {
       "name": "kljama"
     },
@@ -22,7 +23,7 @@
     ],
     "screenshots": [
       {
-        "name": "Query editor",
+        "name": "Splunk logs in Explore",
         "path": "img/screenshot1.png"
       }
     ],

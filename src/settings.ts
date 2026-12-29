@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: ResolvedSettings = {
   safeMode: true,
   maxRangeSeconds: 24 * 60 * 60,
   maxRows: 2000,
-  pageSize: 200,
+  pageSize: 2000,
   pollIntervalMs: 1000,
   maxPolls: 30,
   requestTimeoutMs: 30000,

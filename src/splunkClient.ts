@@ -14,9 +14,11 @@ export interface SplunkMessage {
 export interface SearchResult {
   fields: SplunkField[];
   rows: SplunkRow[];
-  /** Number of rows that Splunk has, which can be more than were fetched */
-  totalRows: number;
+  /** True if "Max rows" cut off the result */
+  hasMore: boolean;
   messages: SplunkMessage[];
+  /** True for searches such as `stats` or `table`, false for raw events */
+  isReport: boolean;
 }
 
 interface JobStatus {
@@ -24,6 +26,8 @@ interface JobStatus {
   isFailed?: boolean;
   dispatchState?: string;
   resultCount?: number | string;
+  /** The part of the search from the first transforming command on */
+  reportSearch?: string;
   messages?: SplunkMessage[];
 }
 interface ResultsPage {
@@ -32,6 +36,8 @@ interface ResultsPage {
 }
 
 const JOBS = '/services/search/jobs';
+const RESULTS = '/services/search/v2/jobs';
+const FIRST_POLL_DELAY_MS = 50;
 
 export class CancelledError extends Error {
   constructor() {
@@ -90,9 +96,15 @@ export class SplunkClient {
     const sid = await this.createJob(spl, earliest, latest);
     try {
       const status = await this.waitForJob(sid, signal);
-      const { rows, fields } = await this.fetchRows(sid, signal);
-      const totalRows = Math.max(Number(status.resultCount) || 0, rows.length);
-      return { rows, fields, totalRows, messages: status.messages ?? [] };
+      const available = Number(status.resultCount ?? Infinity);
+      const { rows, fields } = await this.fetchRows(sid, available, signal);
+      return {
+        rows,
+        fields,
+        hasMore: Number.isFinite(available) && available > rows.length,
+        messages: status.messages ?? [],
+        isReport: Boolean(status.reportSearch),
+      };
     } finally {
       // The result does not depend on the cleanup, so do not wait for it.
       void this.deleteJob(sid);
@@ -100,12 +112,16 @@ export class SplunkClient {
   }
 
   private async createJob(spl: string, earliest: string, latest: string): Promise<string> {
-    const { pollIntervalMs, requestTimeoutMs } = this.settings;
+    const { maxRows, pollIntervalMs, requestTimeoutMs } = this.settings;
     const form = new URLSearchParams({
-      search: spl,
+      // Lets Splunk stop as soon as it has enough events. One more than needed shows that the result was cut off.
+      // Splunk tolerates a "|" at the end of a search, but not in front of another command.
+      search: maxRows > 0 ? `${spl.replace(/[\s|]+$/, '')}\n| head ${maxRows + 1}` : spl,
       earliest_time: earliest,
       latest_time: latest,
       output_mode: 'json',
+      // Like Splunk Web: extracts the fields of raw events, but not for reports, which do not need them.
+      adhoc_search_level: 'smart',
       // Splunk stops the job by itself if nobody asks for it any more, e.g. because the browser tab was closed.
       auto_cancel: String(60 + Math.ceil((pollIntervalMs + requestTimeoutMs) / 1000)),
     });
@@ -119,7 +135,10 @@ export class SplunkClient {
 
   private async waitForJob(sid: string, signal?: AbortSignal): Promise<JobStatus> {
     const { maxPolls, pollIntervalMs } = this.settings;
-    for (let poll = 1; ; poll++) {
+    const maxWaitMs = maxPolls * pollIntervalMs;
+    const start = Date.now();
+    // Most searches are done within a fraction of a second, so ask often at first and then less and less.
+    for (let delay = FIRST_POLL_DELAY_MS; ; delay *= 2) {
       const data = await this.request<{ entry?: Array<{ content?: JobStatus }> }>(
         'GET',
         `${JOBS}/${encodeURIComponent(sid)}?output_mode=json`,
@@ -135,20 +154,23 @@ export class SplunkClient {
       if (status.isDone || state === 'DONE') {
         return status;
       }
-      if (poll >= maxPolls) {
-        const seconds = Math.round((maxPolls * pollIntervalMs) / 1000);
+      if (Date.now() - start >= maxWaitMs) {
         throw new Error(
-          `Splunk search was still ${state || 'running'} after ${maxPolls} polls (about ${seconds} s). ` +
+          `Splunk search was still ${state || 'running'} after ${maxWaitMs / 1000} s. ` +
             'Narrow the search or raise "Max polls" in the data source settings.'
         );
       }
-      await sleep(pollIntervalMs, signal);
+      await sleep(Math.min(delay, pollIntervalMs), signal);
     }
   }
 
-  private async fetchRows(sid: string, signal?: AbortSignal): Promise<{ rows: SplunkRow[]; fields: SplunkField[] }> {
+  private async fetchRows(
+    sid: string,
+    available: number,
+    signal?: AbortSignal
+  ): Promise<{ rows: SplunkRow[]; fields: SplunkField[] }> {
     const { pageSize, maxRows } = this.settings;
-    const limit = maxRows || Infinity;
+    const limit = Math.min(maxRows || Infinity, available);
     const rows: SplunkRow[] = [];
     const fields = new Map<string, SplunkField>();
 
@@ -156,7 +178,7 @@ export class SplunkClient {
       const count = Math.min(pageSize, limit - rows.length);
       const page = await this.request<ResultsPage>(
         'GET',
-        `${JOBS}/${encodeURIComponent(sid)}/results?output_mode=json&count=${count}&offset=${rows.length}`,
+        `${RESULTS}/${encodeURIComponent(sid)}/results?output_mode=json&count=${count}&offset=${rows.length}`,
         { signal }
       );
       const results = page?.results ?? [];

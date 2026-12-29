@@ -12,6 +12,19 @@ const SEARCHES = {
 };
 const AUTHORIZATION = `Basic ${Buffer.from('admin:mock').toString('base64')}`;
 
+// Raw events are not recorded, but written by the test itself.
+const LOGS = 'search index=main sourcetype=plugin_test';
+const events = [];
+
+function find(spl) {
+  const [search, filter] = spl.replace(/\n\| head \d+$/, '').split('\n| search ');
+  if (search !== LOGS) {
+    return SEARCHES[spl.replace(/\n\| head \d+$/, '')];
+  }
+  const [, field, value] = filter?.match(/^"(.*)"="(.*)"$/) ?? [];
+  return field ? events.filter((e) => e[field] === value) : events;
+}
+
 const jobs = new Map();
 let nextSid = 1;
 
@@ -34,13 +47,29 @@ createServer(async (req, res) => {
     return send(200, { entry: [{ content: { version: 'mock' } }] });
   }
 
-  const [, sid, results] = url.pathname.match(/^\/services\/search\/jobs(?:\/([^/]+))?(\/results)?$/) ?? [];
+  if (url.pathname === '/services/receivers/simple') {
+    for (const _raw of body.split('\n')) {
+      // Splunk sorts the fields by name.
+      const fields = Object.fromEntries([..._raw.matchAll(/(\w+)=(\S+)/g)].map(([, k, v]) => [k, v]).sort());
+      events.unshift({
+        _raw,
+        _time: new Date().toISOString(),
+        host: url.searchParams.get('host'),
+        index: 'main',
+        ...fields,
+      });
+    }
+    return send(200, {});
+  }
+
+  const [, sid, results] = url.pathname.match(/^\/services\/search\/(?:v2\/)?jobs(?:\/([^/]+))?(\/results)?$/) ?? [];
   if (req.method === 'POST' && !sid) {
-    const rows = SEARCHES[new URLSearchParams(body).get('search')];
+    const spl = new URLSearchParams(body).get('search');
+    const rows = find(spl);
     if (!rows) {
       return fail(400, 'FATAL', "Unknown search command 'nosuchcmd'.");
     }
-    jobs.set(String(nextSid), { rows, polls: 0 });
+    jobs.set(String(nextSid), { rows, polls: 0, reportSearch: spl.startsWith(LOGS) ? '' : 'table' });
     return send(201, { sid: String(nextSid++) });
   }
   const job = jobs.get(sid);
@@ -54,9 +83,13 @@ createServer(async (req, res) => {
   if (results) {
     const offset = Number(url.searchParams.get('offset'));
     const page = job.rows.slice(offset, offset + Number(url.searchParams.get('count')));
-    return send(200, { fields: Object.keys(job.rows[0]).map((name) => ({ name })), results: page });
+    return send(200, { fields: Object.keys(job.rows[0] ?? {}).map((name) => ({ name })), results: page });
   }
   const isDone = job.polls++ > 0;
   const content = { isDone, isFailed: false, dispatchState: isDone ? 'DONE' : 'PARSING', messages: [] };
-  return send(200, { entry: [{ content: isDone ? { ...content, resultCount: job.rows.length } : content }] });
+  return send(200, {
+    entry: [
+      { content: isDone ? { ...content, resultCount: job.rows.length, reportSearch: job.reportSearch } : content },
+    ],
+  });
 }).listen(8089);
